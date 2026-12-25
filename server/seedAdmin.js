@@ -2,14 +2,25 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 const User = require('./models/User');
 
+async function ensureAccount({ name, email, password, role, department }) {
+  let user = await User.findOne({ email });
+  if (!user) user = new User({ email });
+
+  user.name = name;
+  user.password = password;
+  user.role = role;
+  user.department = department;
+  await user.save();
+  return user;
+}
+
 async function seedAdmin() {
   try {
     await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/smart-city-complaints');
     console.log('Connected to MongoDB');
 
-    // 1. Super Admin
-    await User.deleteOne({ email: 'admin@jansetu.city' });
-    const adminUser = await User.create({
+    // Create or reset the demo admin without deleting its existing record.
+    const adminUser = await ensureAccount({
       name: 'Chief Administrative Commissioner',
       email: 'admin@jansetu.city',
       password: 'adminPassword123',
@@ -17,6 +28,15 @@ async function seedAdmin() {
       department: 'City Administration'
     });
     console.log('✅ Created Super Admin:', adminUser.email);
+
+    await ensureAccount({
+      name: 'Dept Manager (Water)',
+      email: 'admin@city.gov',
+      password: 'password123',
+      role: 'authority',
+      department: 'Water Supply'
+    });
+    console.log('✅ Created Department Officer: admin@city.gov (Water Supply)');
 
     // 2. Department Officers
     const deptAccounts = [
@@ -27,8 +47,7 @@ async function seedAdmin() {
     ];
 
     for (const d of deptAccounts) {
-      await User.deleteOne({ email: d.email });
-      await User.create({
+      await ensureAccount({
         name: d.name,
         email: d.email,
         password: 'adminPassword123',

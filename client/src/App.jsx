@@ -1,7 +1,6 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
-import { Toaster } from 'react-hot-toast';
 
 // Pages
 import LandingPage from './pages/LandingPage';
@@ -40,7 +39,6 @@ function App() {
 
   return (
     <Router>
-      <Toaster position="top-center" />
       <Navbar />
       <Routes>
         <Route path="/" element={!user ? <LandingPage /> : <Navigate to="/home" />} />

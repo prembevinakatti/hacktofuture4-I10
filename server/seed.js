@@ -12,7 +12,7 @@ const seed = async () => {
                 name: 'Dept Manager (Water)',
                 email: 'admin@city.gov',
                 password: 'password123',
-                role: 'department',
+                role: 'authority',
                 department: 'Water Supply'
             });
             console.log('Department account created: admin@city.gov / password123');

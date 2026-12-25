@@ -8,8 +8,9 @@ const { processChatMessage } = require('../services/chatService');
  */
 router.post('/', async (req, res) => {
     try {
-        const { message } = req.body;
-        const reply = await processChatMessage(message);
+        const { message, history } = req.body;
+        const safeHistory = Array.isArray(history) ? history.slice(-8) : [];
+        const reply = await processChatMessage(message, null, undefined, safeHistory);
         
         return res.json({
             success: true,

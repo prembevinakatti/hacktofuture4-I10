@@ -1,117 +1,164 @@
 const axios = require('axios');
 const Complaint = require('../models/Complaint');
-const User = require('../models/User');
-const { processNewComplaint } = require('./complaintService');
 
-/**
- * High-Precision JanSetu Brain (Filtered Queries)
- */
-const processChatMessage = async (message, senderPhone = null, coords = { lat: null, lng: null }) => {
+const getGreetingReply = (message) => {
+    const normalizedMessage = (message || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[.!?,]+$/g, '')
+        .replace(/\s+/g, ' ');
+
+    if (/^(hi|hello|hey|hiya|yo)( there)?$/.test(normalizedMessage)) {
+        return "👋 Hello! I'm JanSetu. You can describe a civic issue to report it, ask me for city stats, or type 'status' to track your reports.";
+    }
+
+    if (/^good (morning|afternoon|evening)$/.test(normalizedMessage)) {
+        return "👋 Good day! I'm JanSetu. Describe a civic issue if you'd like to report one, or ask me about city stats.";
+    }
+
+    if (/^(how are you|how are you doing)$/.test(normalizedMessage)) {
+        return "I'm here and ready to help! You can report a civic issue, ask about city stats, or type 'status' to track your reports.";
+    }
+
+    if (/^(thanks|thank you|thx)$/.test(normalizedMessage)) {
+        return "You're welcome! I'm here if you need help with a civic issue.";
+    }
+
+    return null;
+};
+
+const isConversationalQuery = (message) => {
+    const text = (message || '').toLowerCase().trim();
+    return /^(how many|how much|what|where|which|when|why|can you|could you|do you|is there|are there|tell me|show me|give me|stats\b|summary\b|overview\b|hotspot\b)/.test(text);
+};
+
+const buildComplaintSnapshot = (complaints) => {
+    const counts = { total: complaints.length, high: 0, medium: 0, low: 0, resolved: 0, pending: 0, inProgress: 0 };
+    const departments = {};
+    const locations = {};
+
+    for (const complaint of complaints) {
+        if (complaint.priority === 'High') counts.high += 1;
+        if (complaint.priority === 'Medium') counts.medium += 1;
+        if (complaint.priority === 'Low') counts.low += 1;
+        if (complaint.status === 'Resolved') counts.resolved += 1;
+        if (complaint.status === 'Pending') counts.pending += 1;
+        if (complaint.status === 'In Progress') counts.inProgress += 1;
+
+        const department = complaint.department || 'Unassigned';
+        departments[department] = (departments[department] || 0) + 1;
+
+        const location = (complaint.location || '').split(',')[0].trim();
+        if (location) locations[location] = (locations[location] || 0) + 1;
+    }
+
+    const topDepartment = Object.entries(departments).sort((a, b) => b[1] - a[1])[0] || ['None', 0];
+    const topLocation = Object.entries(locations).sort((a, b) => b[1] - a[1])[0] || ['Unknown', 0];
+
+    return { ...counts, topDepartment: topDepartment[0], topDepartmentCount: topDepartment[1], topLocation: topLocation[0] };
+};
+
+const getRuleBasedReply = (message, snapshot) => {
+    const text = (message || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const asksForCount = /\b(how many|how much|count|number of|total)\b/.test(text);
+
+    if (/\b(high priority|urgent|critical)\b/.test(text) && asksForCount) {
+        return `There are ${snapshot.high} high-priority complaints currently recorded.`;
+    }
+    if (/\b(medium priority|moderate priority)\b/.test(text) && asksForCount) {
+        return `There are ${snapshot.medium} medium-priority complaints currently recorded.`;
+    }
+    if (/\blow priority\b/.test(text) && asksForCount) {
+        return `There are ${snapshot.low} low-priority complaints currently recorded.`;
+    }
+    if (/\b(priority breakdown|priority distribution|complaint priorities)\b/.test(text)) {
+        return `Priority breakdown: ${snapshot.high} high, ${snapshot.medium} medium, and ${snapshot.low} low.`;
+    }
+    if (/\b(resolved|completed|closed)\b/.test(text) && asksForCount) {
+        return `${snapshot.resolved} complaints have been resolved.`;
+    }
+    if (/\b(pending|unassigned)\b/.test(text) && asksForCount) {
+        return `${snapshot.pending} complaints are pending.`;
+    }
+    if (/\b(in progress|being handled|underway)\b/.test(text) && asksForCount) {
+        return `${snapshot.inProgress} complaints are currently in progress.`;
+    }
+    if (asksForCount && /\b(complaints?|reports?|issues?)\b/.test(text)) {
+        return `There are ${snapshot.total} complaints currently recorded in JanSetu.`;
+    }
+    if (/\b(stats|summary|overview|city status)\b/.test(text)) {
+        return `City snapshot: ${snapshot.total} total complaints, ${snapshot.high} high priority, ${snapshot.resolved} resolved, and ${snapshot.pending} pending. The busiest department is ${snapshot.topDepartment}.`;
+    }
+    if (/\b(hotspot|worst area|most complaints by location)\b/.test(text)) {
+        return snapshot.topLocation === 'Unknown'
+            ? 'There is not enough location data yet to identify a city hotspot.'
+            : `The most reported area is ${snapshot.topLocation}.`;
+    }
+    if (/\b(department|dept|team)\b/.test(text) && /\b(busiest|most|highest|load|complaints?)\b/.test(text)) {
+        return `The ${snapshot.topDepartment} department has the most reports (${snapshot.topDepartmentCount}).`;
+    }
+
+    return null;
+};
+
+const generateAiReply = async (message, snapshot, history = []) => {
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    if (!apiKey) return null;
+
+    const recentHistory = Array.isArray(history)
+        ? history.slice(-8).filter(item => ['user', 'assistant'].includes(item?.role) && typeof item?.content === 'string')
+            .map(item => ({ role: item.role, content: item.content.slice(0, 1000) }))
+        : [];
+
+    const { data } = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
+        model: 'openai/gpt-oss-20b',
+        messages: [
+            {
+                role: 'system',
+                content: `You are JanSetu, a friendly civic-help assistant. Answer naturally and concisely. The verified city snapshot is ${JSON.stringify(snapshot)}. Do not mention statistics unless the user directly asks for them; never infer or invent counts, priorities, statuses, departments, or locations. Do not claim a complaint was submitted or create a ticket. If someone describes an issue, guide them to sign in to the citizen portal and use the Report Issue form, including its location and details. For non-civic questions, politely explain that you can help with civic reports and city information.`
+            },
+            ...recentHistory,
+            { role: 'user', content: message }
+        ],
+        temperature: 0.4,
+        max_tokens: 220
+    }, {
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        timeout: 10000
+    });
+
+    return data.choices?.[0]?.message?.content?.trim() || null;
+};
+
+const processChatMessage = async (message, senderPhone = null, coords = { lat: null, lng: null }, history = []) => {
     try {
-        if (!message && !coords.lat) return "Welcome. How can I assist you?";
-        const lowerMsg = (message || "").toLowerCase();
+        const text = (message || '').trim();
+        if (!text && !coords?.lat) return 'Welcome to JanSetu. How can I help with a civic issue today?';
 
-        // 1. DATA SNAPSHOT
-        const allComplaints = await Complaint.find();
-        const total = allComplaints.length;
-        const highPriorityCount = allComplaints.filter(c => c.priority === 'High').length;
-        const resolvedCount = allComplaints.filter(c => c.status === 'Resolved').length;
+        const greetingReply = getGreetingReply(text);
+        if (greetingReply) return greetingReply;
 
-        // 2. SPECIFIC FILTERED QUERIES (One-liner Responses)
-        if (lowerMsg.includes('how many high priority') || lowerMsg.includes('high priority count')) {
-            return `There are currently *${highPriorityCount}* high priority complaints requiring immediate attention.`;
-        }
-        if (lowerMsg.includes('how many resolved') || lowerMsg.includes('resolved count')) {
-            return `A total of *${resolvedCount}* civic issues have been successfully resolved by city departments.`;
-        }
-        if (lowerMsg.includes('how many total') || lowerMsg.includes('total complaints count')) {
-            return `There are exactly *${total}* complaints currently logged in the JanSetu system.`;
+        const complaints = await Complaint.find({}, 'priority status department location').lean();
+        const snapshot = buildComplaintSnapshot(complaints);
+        const ruleBasedReply = getRuleBasedReply(text, snapshot);
+        if (ruleBasedReply) return ruleBasedReply;
+
+        if (/\b(pothole|leak|garbage|street ?light|sewage|broken|flood|fallen tree|power outage|traffic signal|report an issue)\b/i.test(text)) {
+            return 'I can help you get this reported. Please use the Report Issue form and include what happened and where it is. I will not submit a report or create a ticket from this chat.';
         }
 
-        // --- Department Analysis ---
-        const deptMap = {};
-        allComplaints.forEach(c => {
-            const d = c.department || "Unassigned";
-            deptMap[d] = (deptMap[d] || 0) + 1;
-        });
-        const sortedDepts = Object.entries(deptMap).sort((a,b) => b[1] - a[1]);
-        const topDept = sortedDepts[0] ? sortedDepts[0][0] : "None";
-        const topDeptCount = sortedDepts[0] ? sortedDepts[0][1] : 0;
-
-        // --- Location Analysis (Hotspots) ---
-        const locationMap = {};
-        allComplaints.forEach(c => {
-            const loc = (c.location || "Unknown").split(',')[0]; // Keep it short
-            locationMap[loc] = (locationMap[loc] || 0) + 1;
-        });
-        const sortedHotspots = Object.entries(locationMap).sort((a, b) => b[1] - a[1]).filter(h => h[0] !== "Unknown");
-        const topHotspot = sortedHotspots[0] ? sortedHotspots[0][0] : "Distributed";
-
-        // 3. MULTI-INTENT DETECTION
-        const isAskingDept = ['department', 'dept', 'team', 'load'].some(kw => lowerMsg.includes(kw));
-        const isAskingHotspot = ['hotspot', 'crowded', 'worst area'].some(kw => lowerMsg.includes(kw));
-        const isAskingStats = ['stats', 'summary', 'overview'].some(kw => lowerMsg.includes(kw));
-        const reportKeywords = ['report', 'issue', 'leak', 'broken', 'pothole', 'accident', 'garbage', 'danger', 'college'];
-        let isReporting = reportKeywords.some(kw => lowerMsg.includes(kw)) || coords.lat;
-
-        // --- SCENARIO: DEPARTMENT QUERY ---
-        if (isAskingDept && !lowerMsg.includes('how many')) {
-            return `The *${topDept}* department has the highest load with *${topDeptCount}* active complaints.`;
-        }
-
-        // --- SCENARIO: HOTSPOT QUERY ---
-        if (isAskingHotspot) {
-            return `The current hotspot for civic issues is the *${topHotspot}* area.`;
-        }
-
-        // --- SCENARIO: GENERAL STATS SUMMARY ---
-        if (isAskingStats) {
-            return `📊 *CITY STATUS*\n• Total: ${total}\n• High Priority: ${highPriorityCount}\n• Top Hotspot: ${topHotspot}\n• Max Load: ${topDept}`;
-        }
-
-        // Logic for Reporting remains the same
-        let analysis = { intent: isReporting ? "REPORT" : "ASK", extractedTitle: message ? message.slice(0, 50) : "Report", extractedLocation: "Mangalore" };
         try {
-            const intentPrompt = `Analyze: "${message}". JSON: {"intent": "REPORT", "title": "...", "location": "..."}`;
-            const { data } = await axios.post('https://api.groq.com/openai/v1/chat/completions', {
-                model: 'openai/gpt-oss-20b', messages: [{ role: "user", content: intentPrompt }], response_format: { type: "json_object" }
-            }, { headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY?.trim()}` }, timeout: 4000 });
-            const aiResultJSON = JSON.parse(data.choices[0].message.content);
-            analysis = { ...analysis, ...aiResultJSON };
-        } catch (e) { }
-
-        if (analysis.intent === "REPORT") {
-            const cleanPhone = (senderPhone || "").replace('whatsapp:', '').trim();
-            let user = null;
-            if (cleanPhone) {
-                user = await User.findOne({ $or: [{ phoneNumber: cleanPhone }, { email: `${cleanPhone}@jansetu.city` }] });
-                if (!user) {
-                    try {
-                        user = await User.create({ name: `Citizen ${cleanPhone.slice(-4)}`, email: `${cleanPhone}@jansetu.city`, phoneNumber: cleanPhone, password: "temp123", role: 'citizen' });
-                    } catch (err) {
-                        user = await User.findOne({ email: `${cleanPhone}@jansetu.city` });
-                    }
-                }
-            }
-            if (!user) {
-                user = await User.findOne() || await User.create({ name: "Citizen", email: "citizen@jansetu.city", password: "tempPassword123" });
-            }
-            const complaint = await processNewComplaint({
-                title: analysis.extractedTitle || message || "Civic Grievance",
-                location: analysis.extractedLocation || "Smart City Zone",
-                userId: user._id,
-                lat: coords.lat,
-                lng: coords.lng
-            });
-            return `✅ *Action Logged*\nIssue: "${complaint.title}"\nDept: *${complaint.department}*\nID: ${complaint._id.toString().slice(-6)}`;
+            const aiReply = await generateAiReply(text, snapshot, history);
+            if (aiReply) return aiReply;
+        } catch (error) {
+            console.error('Chat AI reply unavailable:', error.response?.data?.error?.message || error.message);
         }
 
-        return `Welcome to JanSetu. Currently tracking *${total}* reports. You can report an issue or ask for city stats.`;
-
+        return `I can help with civic reports and city information. JanSetu currently has ${snapshot.total} complaints recorded. Ask about totals, high-priority or resolved reports, departments, or hotspots.`;
     } catch (error) {
-        console.error("Critical Failure:", error.message);
-        return "JanSetu system is synchronizing. Please try again.";
+        console.error('Chat service failed:', error.message);
+        return 'I could not reach the civic information service just now. Please try again in a moment.';
     }
 };
 
-module.exports = { processChatMessage };
+module.exports = { processChatMessage, getGreetingReply, isConversationalQuery, buildComplaintSnapshot, getRuleBasedReply };

@@ -5,6 +5,25 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL } from '../api';
 
+const getGreetingReply = (text) => {
+    const normalized = text.toLowerCase().trim().replace(/[.!?,]+$/g, '').replace(/\s+/g, ' ');
+
+    if (/^(hi|hello|hey|hiya|yo)( there)?$/.test(normalized)) {
+        return "👋 Hello! I'm JanSetu. You can describe a civic issue to report it, ask me for city stats, or type 'status' to track your reports.";
+    }
+    if (/^good (morning|afternoon|evening)$/.test(normalized)) {
+        return "👋 Good day! I'm JanSetu. Describe a civic issue if you'd like to report one, or ask me about city stats.";
+    }
+    if (/^(how are you|how are you doing)$/.test(normalized)) {
+        return "I'm here and ready to help! You can report a civic issue, ask about city stats, or type 'status' to track your reports.";
+    }
+    if (/^(thanks|thank you|thx)$/.test(normalized)) {
+        return "You're welcome! I'm here if you need help with a civic issue.";
+    }
+
+    return null;
+};
+
 const Chatbot = () => {
     const { user } = useAuth();
     const [isOpen, setIsOpen] = useState(false);
@@ -62,13 +81,26 @@ const Chatbot = () => {
         setChat(prev => [...prev, userMsg]);
         const currentMsg = message;
         setMessage('');
+
+        const greetingReply = getGreetingReply(currentMsg);
+        if (greetingReply) {
+            setChat(prev => [...prev, { role: 'bot', text: greetingReply }]);
+            return;
+        }
+
         setIsTyping(true);
 
         try {
             const config = user?.token ? { headers: { Authorization: `Bearer ${user.token}` } } : {};
             const { data } = await axios.post(
                 `${API_BASE_URL}/api/chat`,
-                { message: currentMsg },
+                {
+                    message: currentMsg,
+                    history: chat.slice(-8).map(item => ({
+                        role: item.role === 'bot' ? 'assistant' : 'user',
+                        content: item.text
+                    }))
+                },
                 config
             );
             setChat(prev => [...prev, { role: 'bot', text: data.reply }]);

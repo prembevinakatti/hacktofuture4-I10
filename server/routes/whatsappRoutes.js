@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const twilio = require('twilio');
 const axios = require('axios');
-const { processChatMessage } = require('../services/chatService');
+const { processChatMessage, getGreetingReply, isConversationalQuery } = require('../services/chatService');
 const { processNewComplaint } = require('../services/complaintService');
 const { processWhatsAppMedia } = require('../services/mediaService');
 const User = require('../models/User');
@@ -192,6 +192,18 @@ router.post('/', async (req, res) => {
             return res.status(200).send(twiml.toString());
         }
 
+        // Handle greetings before the generic text-to-report flow.
+        if (!incomingMediaUrl && !lat && !lng) {
+            const greetingReply = getGreetingReply(incomingMsg);
+            if (greetingReply) {
+                const reply = session.title
+                    ? `${greetingReply}\n\nYour report is still in progress. Please send its photo (or reply 'skip'), then share your GPS location pin.`
+                    : greetingReply;
+                twiml.message(reply);
+                return res.status(200).send(twiml.toString());
+            }
+        }
+
         // 2. USER ATTACHES AN EVIDENCE PHOTO 📸
         if (incomingMediaUrl) {
             const accessibleUrl = await processWhatsAppMedia(incomingMediaUrl);
@@ -273,6 +285,13 @@ router.post('/', async (req, res) => {
                 twiml.message(`📍 *Location Pin Received!*\n\nWhat is the problem? 🧐 Please type your complaint description.`);
                 return res.status(200).send(twiml.toString());
             }
+        }
+
+        // Answer civic questions before the free-text complaint capture flow.
+        if (incomingMsg && isConversationalQuery(incomingMsg)) {
+            const reply = await processChatMessage(incomingMsg, sender);
+            twiml.message(reply);
+            return res.status(200).send(twiml.toString());
         }
 
         // 5. USER SENDS COMPLAINT TEXT 📝
