@@ -28,8 +28,12 @@ const getGreetingReply = (message) => {
 };
 
 const isConversationalQuery = (message) => {
-    const text = (message || '').toLowerCase().trim();
-    return /^(how many|how much|what|where|which|when|why|can you|could you|do you|is there|are there|tell me|show me|give me|stats\b|summary\b|overview\b|hotspot\b)/.test(text);
+    const text = (message || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[.!?,]+$/g, '')
+        .replace(/\s+/g, ' ');
+    return /^(?:(?:total|overall|citywide)\s+)?(how many|how much|what|where|which|when|why|can you|could you|do you|is there|are there|tell me|show me|give me|stats\b|summary\b|overview\b|hotspot\b)/.test(text);
 };
 
 const buildComplaintSnapshot = (complaints) => {
@@ -101,7 +105,7 @@ const getRuleBasedReply = (message, snapshot) => {
     return null;
 };
 
-const generateAiReply = async (message, snapshot, history = []) => {
+const generateAiReply = async (message, snapshot, history = [], channel = 'web') => {
     const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) return null;
 
@@ -115,7 +119,11 @@ const generateAiReply = async (message, snapshot, history = []) => {
         messages: [
             {
                 role: 'system',
-                content: `You are JanSetu, a friendly civic-help assistant. Answer naturally and concisely. The verified city snapshot is ${JSON.stringify(snapshot)}. Do not mention statistics unless the user directly asks for them; never infer or invent counts, priorities, statuses, departments, or locations. Do not claim a complaint was submitted or create a ticket. If someone describes an issue, guide them to sign in to the citizen portal and use the Report Issue form, including its location and details. For non-civic questions, politely explain that you can help with civic reports and city information.`
+                content: `You are JanSetu, a friendly civic-help assistant. Answer the user's latest message naturally and concisely, using conversation history when relevant. The verified, current city snapshot is ${JSON.stringify(snapshot)}. Treat it as the only source for city statistics: never infer or invent counts, priorities, statuses, departments, or locations. Do not mention statistics unless asked. Never claim a complaint was submitted or create a ticket. When the user wants to report an issue, ${
+                    channel === 'whatsapp'
+                        ? 'ask them to describe the issue; the WhatsApp flow will then collect an optional photo and GPS location'
+                        : 'guide them to sign in to the citizen portal and use the Report Issue form, including its location and details'
+                }. For non-civic questions, politely explain that you can help with civic reports and city information.`
             },
             ...recentHistory,
             { role: 'user', content: message }
@@ -135,23 +143,38 @@ const processChatMessage = async (message, senderPhone = null, coords = { lat: n
         const text = (message || '').trim();
         if (!text && !coords?.lat) return 'Welcome to JanSetu. How can I help with a civic issue today?';
 
+        const complaints = await Complaint.find({}, 'priority status department location').lean();
+        const snapshot = buildComplaintSnapshot(complaints);
+
+        if (!senderPhone) {
+            const greetingReply = getGreetingReply(text);
+            if (greetingReply) return greetingReply;
+
+            const ruleBasedReply = getRuleBasedReply(text, snapshot);
+            if (ruleBasedReply) return ruleBasedReply;
+
+            if (/\b(pothole|leak|garbage|street ?light|sewage|broken|flood|fallen tree|power outage|traffic signal|report an issue)\b/i.test(text)) {
+                return 'I can help you get this reported. Please use the Report Issue form and include what happened and where it is. I will not submit a report or create a ticket from this chat.';
+            }
+        }
+
+        try {
+            const aiReply = await generateAiReply(text, snapshot, history, senderPhone ? 'whatsapp' : 'web');
+            if (aiReply) return aiReply;
+        } catch (error) {
+            console.error('Chat AI reply unavailable:', error.response?.data?.error?.message || error.message);
+        }
+
         const greetingReply = getGreetingReply(text);
         if (greetingReply) return greetingReply;
 
-        const complaints = await Complaint.find({}, 'priority status department location').lean();
-        const snapshot = buildComplaintSnapshot(complaints);
         const ruleBasedReply = getRuleBasedReply(text, snapshot);
         if (ruleBasedReply) return ruleBasedReply;
 
         if (/\b(pothole|leak|garbage|street ?light|sewage|broken|flood|fallen tree|power outage|traffic signal|report an issue)\b/i.test(text)) {
-            return 'I can help you get this reported. Please use the Report Issue form and include what happened and where it is. I will not submit a report or create a ticket from this chat.';
-        }
-
-        try {
-            const aiReply = await generateAiReply(text, snapshot, history);
-            if (aiReply) return aiReply;
-        } catch (error) {
-            console.error('Chat AI reply unavailable:', error.response?.data?.error?.message || error.message);
+            return senderPhone
+                ? 'I can help you report that. Please describe the issue, then I will ask you for an optional photo and your GPS location.'
+                : 'I can help you get this reported. Please use the Report Issue form and include what happened and where it is. I will not submit a report or create a ticket from this chat.';
         }
 
         return `I can help with civic reports and city information. JanSetu currently has ${snapshot.total} complaints recorded. Ask about totals, high-priority or resolved reports, departments, or hotspots.`;

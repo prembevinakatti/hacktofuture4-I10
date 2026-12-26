@@ -1,7 +1,23 @@
-import React from 'react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import React, { useEffect, useMemo } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { motion } from 'framer-motion';
+
+const MapViewportUpdater = ({ positions, userLocation }) => {
+    const map = useMap();
+
+    useEffect(() => {
+        if (positions.length > 1) {
+            map.fitBounds(positions, { padding: [32, 32], maxZoom: 13 });
+        } else if (positions.length === 1) {
+            map.setView(positions[0], 13);
+        } else if (userLocation && userLocation.every(Number.isFinite)) {
+            map.setView(userLocation, 13);
+        }
+    }, [map, positions, userLocation]);
+
+    return null;
+};
 
 // Custom Large Red Premium Pin
 const redPremiumPin = L.divIcon({
@@ -34,7 +50,22 @@ const hotspotIcon = L.divIcon({
 });
 
 const HotspotMap = ({ complaints, userLocation }) => {
-    const validComplaints = complaints.filter(c => c.lat && c.lng);
+    const validComplaints = useMemo(
+        () => (Array.isArray(complaints) ? complaints : []).filter((complaint) => {
+            if (complaint.lat === null || complaint.lat === undefined || complaint.lng === null || complaint.lng === undefined) {
+                return false;
+            }
+
+            const lat = Number(complaint.lat);
+            const lng = Number(complaint.lng);
+            return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+        }),
+        [complaints]
+    );
+    const positions = useMemo(
+        () => validComplaints.map((complaint) => [Number(complaint.lat), Number(complaint.lng)]),
+        [validComplaints]
+    );
 
     // Calculate Cluster Centroids for Hotspots
     const clusterGroups = validComplaints.reduce((acc, c) => {
@@ -49,15 +80,15 @@ const HotspotMap = ({ complaints, userLocation }) => {
         .filter(cid => clusterGroups[cid].length > 1)
         .map(cid => {
             const reports = clusterGroups[cid];
-            const avgLat = reports.reduce((sum, r) => sum + r.lat, 0) / reports.length;
-            const avgLng = reports.reduce((sum, r) => sum + r.lng, 0) / reports.length;
+            const avgLat = reports.reduce((sum, r) => sum + Number(r.lat), 0) / reports.length;
+            const avgLng = reports.reduce((sum, r) => sum + Number(r.lng), 0) / reports.length;
             return { id: cid, lat: avgLat, lng: avgLng, count: reports.length, dept: reports[0].department };
         });
 
     // Smart Centering: Prioritize valid data points over default center
     const defaultCenter = [12.9716, 77.5946]; 
     const center = validComplaints.length > 0 
-        ? [validComplaints[0].lat, validComplaints[0].lng] 
+        ? positions[0]
         : (userLocation || defaultCenter);
 
     return (
@@ -72,9 +103,10 @@ const HotspotMap = ({ complaints, userLocation }) => {
                 style={{ height: '100%', width: '100%' }}
                 zoomControl={false}
             >
+                <MapViewportUpdater positions={positions} userLocation={userLocation} />
                 <TileLayer
-                    url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+                    url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                 />
 
                 {/* Hotspot Cluster Centroid Pins */}
@@ -92,7 +124,7 @@ const HotspotMap = ({ complaints, userLocation }) => {
 
                 {/* Individual Complaint Pins */}
                 {validComplaints.map((c) => (
-                    <Marker key={c._id} position={[c.lat, c.lng]} icon={redPremiumPin}>
+                    <Marker key={c._id} position={[Number(c.lat), Number(c.lng)]} icon={redPremiumPin}>
                         <Popup>
                             <div className="p-2">
                                 <h4 className="font-bold text-xs text-slate-800">{c.title}</h4>

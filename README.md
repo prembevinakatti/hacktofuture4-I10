@@ -30,7 +30,7 @@ JanSetu is a next-generation civic governance platform designed to bridge the ga
 *   **Frontend**: React.js, TailwindCSS, Framer Motion, Lucide Icons.
 *   **Backend**: Node.js, Express.
 *   **Database**: MongoDB (Atlas/Local).
-*   **AI/LLM**: Groq Cloud (Llama 3 8B/70B).
+*   **AI/LLM**: Groq Cloud (`openai/gpt-oss-20b`) for civic chat and complaint triage.
 *   **Communications**: Twilio WhatsApp API, Nodemailer.
 *   **Mapping**: Leaflet, OpenStreetMap (Nominatim Geocoding).
 
@@ -51,6 +51,9 @@ Create a `.env` file in the `server` directory:
 PORT=5000
 MONGO_URI=mongodb://localhost:27017/jansetu
 GROQ_API_KEY=your_groq_key_here
+# Optional overrides for durable WhatsApp photo storage
+CLOUDINARY_CLOUD_NAME=dyp7pxrli
+CLOUDINARY_UPLOAD_PRESET=dbmsproject
 
 # Twilio Configuration
 TWILIO_ACCOUNT_SID=your_sid
@@ -92,11 +95,12 @@ To receive real incoming telephone calls from citizens:
 4. **Try It**: Call your Twilio number from any mobile phone. The AI voice officer will answer, ask for the issue and location, register the ticket in the database, and send you an SMS confirmation!
 
 ### 2. 📱 WhatsApp Integration Settings
-To test WhatsApp reporting:
+To use Groq-powered WhatsApp replies and reporting:
 1. **Start Ngrok**: `ngrok http 5000`
 2. **Twilio Sandbox**: Go to Twilio Messaging Settings -> WhatsApp Sandbox.
 3. **Webhook URL**: Set the "When a message comes in" URL to `https://your-ngrok-url.ngrok.io/api/whatsapp`.
-4. **Try it**: Send a report like *"Water leak on MG Road"* followed by your location pin.
+4. **Check the server environment**: Set `GROQ_API_KEY` in `server/.env` (or your server deployment environment) and restart/redeploy the backend. WhatsApp questions and greetings are answered by Groq with current complaint statistics and recent chat context; local replies are used only if Groq is unavailable.
+5. **Try it**: Ask *"How many complaints are there?"*, or send a report like *"Water leak on MG Road"* followed by its photo (or `skip`) and location pin.
 
 
 ---

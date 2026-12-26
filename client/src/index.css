@@ -76,21 +76,6 @@
   }
 }
 
-/* 🗺️ Leaflet Stacking Context Isolation */
-.leaflet-container {
-  isolation: isolate;
-  z-index: 0 !important;
-}
-
-.leaflet-pane {
-  z-index: 10 !important;
-}
-
-.leaflet-top,
-.leaflet-bottom {
-  z-index: 20 !important;
-}
-
 .safe-area-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

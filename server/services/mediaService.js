@@ -1,22 +1,28 @@
-const fs = require('fs');
-const path = require('path');
 const axios = require('axios');
 
-const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
+const DEFAULT_CLOUDINARY_CLOUD_NAME = 'dyp7pxrli';
+const DEFAULT_CLOUDINARY_UPLOAD_PRESET = 'dbmsproject';
+
+const getMediaProxyUrl = (mediaUrl) => {
+    const baseUrl = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || 'https://jansetu-sekx.onrender.com').replace(/\/$/, '');
+    return `${baseUrl}/api/whatsapp/media-proxy?url=${encodeURIComponent(mediaUrl)}`;
+};
 
 /**
  * Downloads WhatsApp media from Twilio (which requires HTTP Basic Auth)
- * and stores it locally in the /uploads directory.
- * Returns the public accessible URL path.
+ * and stores report photos in Cloudinary so they survive server restarts.
  */
 async function processWhatsAppMedia(mediaUrl) {
     if (!mediaUrl) return null;
 
-    // If it's not a Twilio URL, return as is (e.g. Cloudinary, Unsplash, or already local)
-    if (!mediaUrl.includes('api.twilio.com')) {
+    let parsedUrl;
+    try {
+        parsedUrl = new URL(mediaUrl);
+    } catch {
+        return mediaUrl;
+    }
+
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'api.twilio.com') {
         return mediaUrl;
     }
 
@@ -35,29 +41,38 @@ async function processWhatsAppMedia(mediaUrl) {
             timeout: 15000
         });
 
-        // Determine extension from content-type or fallback to .jpg
         const contentType = response.headers['content-type'] || 'image/jpeg';
-        let ext = '.jpg';
-        if (contentType.includes('png')) ext = '.png';
-        else if (contentType.includes('webp')) ext = '.webp';
-        else if (contentType.includes('gif')) ext = '.gif';
-        else if (contentType.includes('jpeg') || contentType.includes('jpg')) ext = '.jpg';
+        if (!contentType.startsWith('image/')) {
+            throw new Error(`Unsupported WhatsApp report media type: ${contentType}`);
+        }
 
-        const fileName = `wa_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${ext}`;
-        const filePath = path.join(UPLOADS_DIR, fileName);
+        const extension = contentType.split('/')[1].split(';')[0] || 'jpg';
+        const formData = new FormData();
+        formData.append(
+            'file',
+            new Blob([response.data], { type: contentType }),
+            `whatsapp-${Date.now()}.${extension}`
+        );
+        formData.append('upload_preset', process.env.CLOUDINARY_UPLOAD_PRESET || DEFAULT_CLOUDINARY_UPLOAD_PRESET);
 
-        fs.writeFileSync(filePath, Buffer.from(response.data));
-        console.log(`✅ WhatsApp media saved locally to: ${filePath}`);
+        const cloudName = process.env.CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME;
+        const uploadResponse = await axios.post(
+            `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+            formData,
+            { timeout: 20000 }
+        );
+        const secureUrl = uploadResponse.data?.secure_url;
+        if (!secureUrl) throw new Error('Cloudinary did not return a secure image URL');
 
-        // Return the accessible public URL path
-        const baseUrl = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || 'https://jansetu-sekx.onrender.com').replace(/\/$/, '');
-        return `${baseUrl}/uploads/${fileName}`;
+        console.log('✅ WhatsApp report photo persisted to Cloudinary');
+        return secureUrl;
     } catch (err) {
-        console.error('❌ Failed to download Twilio media locally:', err.message);
-        const baseUrl = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || 'https://jansetu-sekx.onrender.com').replace(/\/$/, '');
-        // Fallback to proxy route
-        return `${baseUrl}/api/whatsapp/media-proxy?url=${encodeURIComponent(mediaUrl)}`;
+        console.error(
+            '❌ Failed to persist WhatsApp media to Cloudinary; using Twilio proxy:',
+            err.response?.data?.error?.message || err.message
+        );
+        return getMediaProxyUrl(mediaUrl);
     }
 }
 
-module.exports = { processWhatsAppMedia, UPLOADS_DIR };
+module.exports = { processWhatsAppMedia };

@@ -10,8 +10,20 @@ const Complaint = require('../models/Complaint');
 
 const MessagingResponse = twilio.twiml.MessagingResponse;
 
-// 🧠 In-memory session store (Phone Number -> { title, imageUrl, lat, lng })
+// 🧠 In-memory session store (Phone Number -> report state and recent chat history)
 const userSessions = new Map();
+
+async function processWhatsAppChat(sender, session, message) {
+    const history = Array.isArray(session.chatHistory) ? session.chatHistory : [];
+    const reply = await processChatMessage(message, sender, undefined, history);
+    session.chatHistory = [
+        ...history,
+        { role: 'user', content: message },
+        { role: 'assistant', content: reply }
+    ].slice(-8);
+    userSessions.set(sender, session);
+    return reply;
+}
 
 /**
  * 🌐 Health Check & Webhook Status Check (GET)
@@ -27,10 +39,24 @@ router.get('/', (req, res) => {
  */
 router.get('/media-proxy', async (req, res) => {
     const rawUrl = req.query.url;
-    if (!rawUrl) return res.status(400).send('Missing url parameter');
+    if (typeof rawUrl !== 'string' || !rawUrl) return res.status(400).send('Missing or invalid url parameter');
+
+    let mediaUrl;
+    try {
+        mediaUrl = new URL(rawUrl);
+    } catch {
+        return res.status(400).send('Invalid media URL');
+    }
+    if (mediaUrl.protocol !== 'https:' || mediaUrl.hostname !== 'api.twilio.com') {
+        return res.status(400).send('Only Twilio media URLs can be proxied');
+    }
+
+    if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
+        return res.status(503).send('Twilio media access is not configured');
+    }
 
     try {
-        const response = await axios.get(rawUrl, {
+        const response = await axios.get(mediaUrl.toString(), {
             auth: {
                 username: process.env.TWILIO_ACCOUNT_SID,
                 password: process.env.TWILIO_AUTH_TOKEN
@@ -192,13 +218,14 @@ router.post('/', async (req, res) => {
             return res.status(200).send(twiml.toString());
         }
 
-        // Handle greetings before the generic text-to-report flow.
+        // Route greetings to Groq rather than treating them as report descriptions.
         if (!incomingMediaUrl && !lat && !lng) {
             const greetingReply = getGreetingReply(incomingMsg);
             if (greetingReply) {
-                const reply = session.title
-                    ? `${greetingReply}\n\nYour report is still in progress. Please send its photo (or reply 'skip'), then share your GPS location pin.`
-                    : greetingReply;
+                let reply = await processWhatsAppChat(sender, session, incomingMsg);
+                if (session.title) {
+                    reply += `\n\nYour report is still in progress. Please send its photo (or reply 'skip'), then share your GPS location pin.`;
+                }
                 twiml.message(reply);
                 return res.status(200).send(twiml.toString());
             }
@@ -289,7 +316,7 @@ router.post('/', async (req, res) => {
 
         // Answer civic questions before the free-text complaint capture flow.
         if (incomingMsg && isConversationalQuery(incomingMsg)) {
-            const reply = await processChatMessage(incomingMsg, sender);
+            const reply = await processWhatsAppChat(sender, session, incomingMsg);
             twiml.message(reply);
             return res.status(200).send(twiml.toString());
         }
@@ -319,7 +346,7 @@ router.post('/', async (req, res) => {
         }
 
         // 6. GREETINGS & GENERAL INQUIRIES (e.g. "hi", stats)
-        const aiReply = await processChatMessage(incomingMsg, sender);
+        const aiReply = await processWhatsAppChat(sender, session, incomingMsg);
         twiml.message(aiReply);
         return res.status(200).send(twiml.toString());
 
