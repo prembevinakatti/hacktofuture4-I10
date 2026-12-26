@@ -92,7 +92,7 @@ async function reverseGeocode(lat, lng, addressHint = '') {
             `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
             {
                 headers: { 'User-Agent': 'JanSetu-Smart-City/1.0' },
-                timeout: 1500
+                timeout: 8000
             }
         );
         if (geoRes.data && geoRes.data.display_name) {
