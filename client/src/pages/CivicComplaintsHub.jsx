@@ -549,6 +549,9 @@ const CivicComplaintsHub = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                         {sortedComplaints.map((c, index) => {
                             const isResolved = c.status === 'Resolved';
+                            const cardImageUrl = isResolved
+                                ? c.resolutionImageUrl || c.progressImageUrl || c.imageUrl
+                                : c.progressImageUrl || c.imageUrl;
                             const createdDate = c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-IN', {
                                 day: 'numeric',
                                 month: 'short',
@@ -568,21 +571,22 @@ const CivicComplaintsHub = () => {
                                     <div>
                                         {/* Complaint Photo Banner (if available) */}
                                         <div className="relative h-44 sm:h-48 w-full bg-slate-100 overflow-hidden border-b border-slate-200">
-                                            {c.imageUrl ? (
+                                            {cardImageUrl ? (
                                                 <img 
-                                                    src={c.imageUrl} 
-                                                    alt=""
+                                                    src={cardImageUrl}
+                                                    alt={c.progressImageUrl && cardImageUrl === c.progressImageUrl ? 'Work in progress' : 'Complaint photo'}
                                                     onError={(e) => {
                                                         e.currentTarget.style.display = 'none';
                                                     }}
-                                                    onClick={() => setActiveImagePreview(c.imageUrl)}
+                                                    onClick={() => setActiveImagePreview(cardImageUrl)}
                                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 cursor-zoom-in absolute inset-0 z-0"
                                                 />
-                                            ) : null}
-                                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400 p-4 text-center">
-                                                <Building2 size={32} className="opacity-40 mb-1" />
-                                                <span className="text-[11px] font-bold">No photo attached</span>
-                                            </div>
+                                            ) : (
+                                                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400 p-4 text-center">
+                                                    <Building2 size={32} className="opacity-40 mb-1" />
+                                                    <span className="text-[11px] font-bold">No photo attached</span>
+                                                </div>
+                                            )}
 
                                             {/* Status overlay */}
                                             <div className="absolute top-3 left-3">
@@ -751,10 +755,10 @@ const CivicComplaintsHub = () => {
                                 </div>
                             </div>
 
-                            {/* Photos: Before & After Resolution */}
+                            {/* Citizen, progress, and resolution photo records */}
                             <div className="mt-6 space-y-3">
                                 <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">Photographic Proof Records</h4>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                     {/* Before Image */}
                                     <div className="space-y-1.5">
                                         <span className="text-[11px] font-bold text-slate-500">Citizen Evidence Photo:</span>
@@ -772,6 +776,26 @@ const CivicComplaintsHub = () => {
                                         ) : (
                                             <div className="h-44 rounded-2xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
                                                 No evidence image attached
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <span className="text-[11px] font-bold text-amber-700">Department Progress Photo:</span>
+                                        {activeModalComplaint.progressImageUrl ? (
+                                            <div
+                                                className="relative h-44 rounded-2xl overflow-hidden border border-amber-200 bg-amber-50 cursor-zoom-in"
+                                                onClick={() => setActiveImagePreview(activeModalComplaint.progressImageUrl)}
+                                            >
+                                                <img
+                                                    src={activeModalComplaint.progressImageUrl}
+                                                    alt="Department progress"
+                                                    className="w-full h-full object-cover hover:scale-105 transition-transform"
+                                                />
+                                            </div>
+                                        ) : (
+                                            <div className="h-44 rounded-2xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
+                                                No progress photo submitted
                                             </div>
                                         )}
                                     </div>

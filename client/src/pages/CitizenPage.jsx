@@ -466,6 +466,18 @@ const CitizenPage = () => {
 
                                         {/* Before/After Evidence */}
                                         <div className="mb-3">
+                                            {c.progressImageUrl && (
+                                                <div className="mb-3">
+                                                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 mb-1">Department progress photo</p>
+                                                    <img
+                                                        src={c.progressImageUrl}
+                                                        alt="Department work in progress"
+                                                        loading="lazy"
+                                                        decoding="async"
+                                                        className="h-40 rounded-2xl overflow-hidden bg-slate-100 w-full object-cover"
+                                                    />
+                                                </div>
+                                            )}
                                             {c.status === 'Resolved' && c.resolutionImageUrl ? (
                                                 <BeforeAfterSlider 
                                                     beforeImage={c.imageUrl}
@@ -475,7 +487,7 @@ const CitizenPage = () => {
                                                     verificationVerdict={c.verificationVerdict}
                                                     fraudAuditFlag={c.fraudAuditFlag}
                                                 />
-                                            ) : c.imageUrl ? (
+                                            ) : c.imageUrl && !(c.status === 'Resolved' && c.resolutionImageUrl) ? (
                                                 <div className="h-40 rounded-2xl overflow-hidden bg-slate-100 mb-2">
                                                     <img src={c.imageUrl} alt="Complaint proof" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                                 </div>

@@ -252,19 +252,27 @@ const AdminPage = () => {
                                     <h4 className="text-xs sm:text-sm font-bold text-slate-900 mb-2.5">{c.title}</h4>
 
                                     {c.status === 'Resolved' && c.resolutionImageUrl ? (
-                                        <BeforeAfterSlider 
-                                            beforeImage={c.imageUrl}
-                                            afterImage={c.resolutionImageUrl}
-                                            verificationStatus={c.verificationStatus}
-                                            verificationScore={c.verificationScore}
-                                            verificationVerdict={c.verificationVerdict}
-                                            fraudAuditFlag={c.fraudAuditFlag}
-                                        />
-                                    ) : c.imageUrl ? (
+                                        <>
+                                            <BeforeAfterSlider
+                                                beforeImage={c.imageUrl}
+                                                afterImage={c.resolutionImageUrl}
+                                                verificationStatus={c.verificationStatus}
+                                                verificationScore={c.verificationScore}
+                                                verificationVerdict={c.verificationVerdict}
+                                                fraudAuditFlag={c.fraudAuditFlag}
+                                            />
+                                            {c.progressImageUrl && (
+                                                <div className="mt-2">
+                                                    <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 mb-1">Department progress photo</p>
+                                                    <img src={c.progressImageUrl} alt="Department progress photo" className="h-36 sm:h-40 w-full rounded-xl object-cover" />
+                                                </div>
+                                            )}
+                                        </>
+                                    ) : c.progressImageUrl || c.imageUrl ? (
                                         <div className="h-36 sm:h-40 rounded-xl overflow-hidden bg-slate-100 mb-3 relative group border border-slate-200/60 shadow-inner">
                                             <img 
-                                                src={c.imageUrl} 
-                                                alt="Complaint Evidence" 
+                                                src={c.progressImageUrl || c.imageUrl}
+                                                alt={c.progressImageUrl ? 'Department progress photo' : 'Complaint evidence'}
                                                 className="w-full h-full object-cover" 
                                             />
                                         </div>
