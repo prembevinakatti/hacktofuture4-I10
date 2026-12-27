@@ -21,6 +21,7 @@ const ComplaintSchema = new mongoose.Schema({
     enum: ['Pending', 'Assigned', 'In Progress', 'Resolved'], 
     default: 'Pending' 
   },
+  progressImageUrl: { type: String },
   resolutionImageUrl: { type: String },
   resolutionNote: { type: String },
   resolvedAt: { type: Date },

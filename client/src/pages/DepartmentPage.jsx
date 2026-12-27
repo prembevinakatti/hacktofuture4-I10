@@ -31,6 +31,7 @@ const DepartmentPage = () => {
   const [expandedEscalation, setExpandedEscalation] = useState(false);
   const [userLoc, setUserLoc] = useState(null);
   const [resolveModalComplaint, setResolveModalComplaint] = useState(null);
+  const [progressModalComplaint, setProgressModalComplaint] = useState(null);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
 
@@ -285,6 +286,7 @@ const DepartmentPage = () => {
                               c={c}
                               onUpdateStatus={handleUpdateStatus}
                               onOpenResolve={setResolveModalComplaint}
+                              onOpenProgress={setProgressModalComplaint}
                             />
                           ))}
                         </div>
@@ -306,6 +308,7 @@ const DepartmentPage = () => {
                     c={c}
                     onUpdateStatus={handleUpdateStatus}
                     onOpenResolve={setResolveModalComplaint}
+                    onOpenProgress={setProgressModalComplaint}
                   />
                 ))
               ) : (
@@ -351,6 +354,7 @@ const DepartmentPage = () => {
                           c={c}
                           onUpdateStatus={handleUpdateStatus}
                           onOpenResolve={setResolveModalComplaint}
+                          onOpenProgress={setProgressModalComplaint}
                         />
                       ))}
                     </div>
@@ -370,17 +374,27 @@ const DepartmentPage = () => {
 
       {/* AI Resolution Modal */}
       <ResolveModal
+        key={resolveModalComplaint?._id || "resolve-modal"}
         complaint={resolveModalComplaint}
         isOpen={!!resolveModalComplaint}
         onClose={() => setResolveModalComplaint(null)}
         onSuccess={fetchData}
         token={user.token}
       />
+      <ResolveModal
+        key={progressModalComplaint?._id || "progress-modal"}
+        complaint={progressModalComplaint}
+        isOpen={!!progressModalComplaint}
+        onClose={() => setProgressModalComplaint(null)}
+        onSuccess={fetchData}
+        token={user.token}
+        mode="progress"
+      />
     </div>
   );
 };
 
-const DeptComplaintCard = ({ c, onUpdateStatus, onOpenResolve }) => {
+const DeptComplaintCard = ({ c, onUpdateStatus, onOpenResolve, onOpenProgress }) => {
   const [statusVal, setStatusVal] = useState(c.status);
 
   const handleApplyStatus = () => {
@@ -420,7 +434,7 @@ const DeptComplaintCard = ({ c, onUpdateStatus, onOpenResolve }) => {
           {c.title}
         </h3>
 
-        {c.status === "Resolved" || c.resolutionImageUrl ? (
+        {c.status === "Resolved" && c.resolutionImageUrl ? (
           <BeforeAfterSlider
             beforeImage={c.imageUrl}
             afterImage={c.resolutionImageUrl}
@@ -429,6 +443,15 @@ const DeptComplaintCard = ({ c, onUpdateStatus, onOpenResolve }) => {
             verificationVerdict={c.verificationVerdict}
             fraudAuditFlag={c.fraudAuditFlag}
           />
+        ) : c.progressImageUrl ? (
+          <div className="mb-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 mb-1">Progress photo</p>
+            <img
+              src={c.progressImageUrl}
+              alt="Work in progress"
+              className="h-40 sm:h-44 w-full rounded-2xl object-cover"
+            />
+          </div>
         ) : c.imageUrl ? (
           <div className="h-40 sm:h-44 rounded-2xl overflow-hidden bg-slate-100 mb-3">
             <img
@@ -496,6 +519,12 @@ const DeptComplaintCard = ({ c, onUpdateStatus, onOpenResolve }) => {
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95"
             >
               <CheckCircle2 size={14} /> Complete & Submit Proof
+            </button>
+            <button
+              onClick={() => onOpenProgress(c)}
+              className="w-full py-2.5 px-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95"
+            >
+              Add Progress Photo
             </button>
           </div>
         )}

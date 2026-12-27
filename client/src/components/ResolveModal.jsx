@@ -3,7 +3,6 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { 
     X, 
-    Camera, 
     ShieldCheck, 
     AlertTriangle, 
     Loader2, 
@@ -13,7 +12,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE_URL } from '../api';
 
-const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
+const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token, mode = 'resolve' }) => {
     const [resolutionImage, setResolutionImage] = useState('');
     const [note, setNote] = useState('');
     const [uploading, setUploading] = useState(false);
@@ -31,7 +30,7 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
 
         setUploading(true);
         setAuditError(null);
-        const uploadToast = toast.loading('Uploading resolution photo...');
+        const uploadToast = toast.loading(mode === 'progress' ? 'Uploading progress photo...' : 'Uploading resolution photo...');
         
         const data = new FormData();
         data.append('file', file);
@@ -45,46 +44,60 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
             const fileData = await res.json();
             if (fileData.secure_url) {
                 setResolutionImage(fileData.secure_url);
-                toast.success('Resolution photo uploaded!', { id: uploadToast });
+                toast.success(mode === 'progress' ? 'Progress photo uploaded!' : 'Resolution photo uploaded!', { id: uploadToast });
             } else {
                 throw new Error('Upload error');
             }
-        } catch (err) {
+        } catch {
             toast.error('Cloudinary upload failed. You can paste an image link directly.', { id: uploadToast });
         } finally {
             setUploading(false);
         }
     };
 
-    const handleRunAIVerification = async (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         if (!resolutionImage) {
-            return toast.error('Please upload a resolution photo as proof of work.');
+            return toast.error(mode === 'progress'
+                ? 'Please upload a progress photo.'
+                : 'Please upload a resolution photo as proof of work.');
         }
 
         setVerifying(true);
         setAuditError(null);
-        const scanToast = toast.loading('AI inspecting resolution photo...');
+        const scanToast = toast.loading(mode === 'progress'
+            ? 'Saving progress update...'
+            : 'AI inspecting resolution photo...');
 
         try {
-            const response = await axios.post(
-                `${API_BASE_URL}/api/complaints/${complaint._id}/resolve`,
-                {
-                    resolutionImageUrl: resolutionImage,
-                    resolutionNote: note
-                },
-                {
-                    headers: { Authorization: `Bearer ${token}` }
-                }
-            );
+            const response = mode === 'progress'
+                ? await axios.patch(
+                    `${API_BASE_URL}/api/complaints/${complaint._id}/status`,
+                    {
+                        status: 'In Progress',
+                        progressImageUrl: resolutionImage
+                    },
+                    { headers: { Authorization: `Bearer ${token}` } }
+                )
+                : await axios.post(
+                    `${API_BASE_URL}/api/complaints/${complaint._id}/resolve`,
+                    {
+                        resolutionImageUrl: resolutionImage,
+                        resolutionNote: note
+                    },
+                    { headers: { Authorization: `Bearer ${token}` } }
+                );
 
-            toast.success(response.data.message || 'AI verified resolution! Ticket closed.', { id: scanToast });
+            toast.success(mode === 'progress'
+                ? 'Progress photo saved. The complaint remains in progress.'
+                : response.data.message || 'AI verified resolution! Ticket closed.',
+            { id: scanToast });
             onSuccess();
             onClose();
         } catch (err) {
             const errorMsg = err.response?.data?.message || err.message || 'Verification failed';
             setAuditError(errorMsg);
-            toast.error('AI Inspection Alert: Closure Rejected', { id: scanToast });
+            toast.error(mode === 'progress' ? 'Failed to save progress photo' : 'AI Inspection Alert: Closure Rejected', { id: scanToast });
         } finally {
             setVerifying(false);
         }
@@ -105,8 +118,12 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                             <ShieldCheck size={20} />
                         </div>
                         <div>
-                            <h2 className="text-base sm:text-lg font-black text-slate-900 leading-tight">Resolve Complaint</h2>
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Quality Audit & Verification</p>
+                            <h2 className="text-base sm:text-lg font-black text-slate-900 leading-tight">
+                                {mode === 'progress' ? 'Update Progress' : 'Resolve Complaint'}
+                            </h2>
+                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                                {mode === 'progress' ? 'Progress Evidence' : 'Quality Audit & Verification'}
+                            </p>
                         </div>
                     </div>
                     <button 
@@ -158,7 +175,7 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                     {/* Image Upload Area */}
                     <div>
                         <label className="block text-xs font-black text-slate-700 uppercase tracking-wider mb-2">
-                            Proof of Work Photo (Required for AI Scan)
+                            {mode === 'progress' ? 'Progress Photo' : 'Proof of Work Photo (Required for AI Scan)'}
                         </label>
                         
                         {resolutionImage ? (
@@ -187,7 +204,9 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                                         <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-100 text-brand-blue flex items-center justify-center mb-2 sm:mb-3 group-hover:scale-110 transition-transform">
                                             <UploadCloud size={20} />
                                         </div>
-                                        <p className="text-xs sm:text-sm font-bold text-slate-700 text-center">Click or Tap to Upload Resolution Photo</p>
+                                        <p className="text-xs sm:text-sm font-bold text-slate-700 text-center">
+                                            {mode === 'progress' ? 'Click or Tap to Upload Progress Photo' : 'Click or Tap to Upload Resolution Photo'}
+                                        </p>
                                         <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5 font-medium">Camera or Gallery (JPEG, PNG, WebP)</p>
                                     </>
                                 )}
@@ -207,7 +226,7 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                     </div>
 
                     {/* Official's Note */}
-                    <div>
+                    {mode !== 'progress' && <div>
                         <label className="block text-xs font-black text-slate-700 uppercase tracking-wider mb-2">
                             Work Summary / Action Taken (Optional)
                         </label>
@@ -218,7 +237,7 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                             onChange={(e) => setNote(e.target.value)}
                             className="w-full p-3 text-xs font-medium bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-brand-blue text-slate-800 resize-none"
                         />
-                    </div>
+                    </div>}
                 </div>
 
                 {/* Modal Footer */}
@@ -233,7 +252,7 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                     </button>
                     <button 
                         type="button"
-                        onClick={handleRunAIVerification}
+                        onClick={handleSubmit}
                         disabled={verifying || uploading || !resolutionImage}
                         className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 text-white shadow-lg transition-all ${
                             verifying || uploading || !resolutionImage
@@ -243,11 +262,13 @@ const ResolveModal = ({ complaint, isOpen, onClose, onSuccess, token }) => {
                     >
                         {verifying ? (
                             <>
-                                <Loader2 className="animate-spin" size={14} /> Verifying Proof...
+                                <Loader2 className="animate-spin" size={14} />
+                                {mode === 'progress' ? 'Saving Progress...' : 'Verifying Proof...'}
                             </>
                         ) : (
                             <>
-                                <CheckCircle2 size={14} /> Verify & Close Grievance
+                                <CheckCircle2 size={14} />
+                                {mode === 'progress' ? 'Save Progress Photo' : 'Verify & Close Grievance'}
                             </>
                         )}
                     </button>

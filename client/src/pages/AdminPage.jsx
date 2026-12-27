@@ -174,7 +174,7 @@ const AdminPage = () => {
                                         <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-[11px] text-red-900 font-medium mb-3">
                                             ⚠️ <strong>Audit Verdict:</strong> {c.verificationVerdict || 'Incomplete resolution detected in uploaded photo.'}
                                         </div>
-                                        {c.status === 'Resolved' || c.resolutionImageUrl ? (
+                                        {c.status === 'Resolved' && c.resolutionImageUrl ? (
                                             <BeforeAfterSlider 
                                                 beforeImage={c.imageUrl}
                                                 afterImage={c.resolutionImageUrl}
@@ -251,7 +251,7 @@ const AdminPage = () => {
                                     </div>
                                     <h4 className="text-xs sm:text-sm font-bold text-slate-900 mb-2.5">{c.title}</h4>
 
-                                    {c.status === 'Resolved' || c.resolutionImageUrl ? (
+                                    {c.status === 'Resolved' && c.resolutionImageUrl ? (
                                         <BeforeAfterSlider 
                                             beforeImage={c.imageUrl}
                                             afterImage={c.resolutionImageUrl}

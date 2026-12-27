@@ -779,7 +779,7 @@ const CivicComplaintsHub = () => {
                                     {/* After Image */}
                                     <div className="space-y-1.5">
                                         <span className="text-[11px] font-bold text-emerald-700">Official Resolution Photo:</span>
-                                        {activeModalComplaint.resolutionImageUrl ? (
+                                        {activeModalComplaint.status === 'Resolved' && activeModalComplaint.resolutionImageUrl ? (
                                             <div 
                                                 className="relative h-44 rounded-2xl overflow-hidden border border-emerald-200 bg-emerald-50 cursor-zoom-in"
                                                 onClick={() => setActiveImagePreview(activeModalComplaint.resolutionImageUrl)}

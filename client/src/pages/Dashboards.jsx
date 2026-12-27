@@ -78,7 +78,7 @@ const ComplaintCard = ({ c, isAuthority = false, onUpdateStatus, onOpenResolve, 
                 </h3>
 
                 {/* Render Before/After Slider for Resolved or Evidence Photo for Pending */}
-                {c.status === 'Resolved' || c.resolutionImageUrl ? (
+                {c.status === 'Resolved' && c.resolutionImageUrl ? (
                     <BeforeAfterSlider 
                         beforeImage={c.imageUrl}
                         afterImage={c.resolutionImageUrl}

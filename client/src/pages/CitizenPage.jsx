@@ -466,7 +466,7 @@ const CitizenPage = () => {
 
                                         {/* Before/After Evidence */}
                                         <div className="mb-3">
-                                            {c.status === 'Resolved' || c.resolutionImageUrl ? (
+                                            {c.status === 'Resolved' && c.resolutionImageUrl ? (
                                                 <BeforeAfterSlider 
                                                     beforeImage={c.imageUrl}
                                                     afterImage={c.resolutionImageUrl}

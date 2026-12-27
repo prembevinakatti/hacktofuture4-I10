@@ -46,6 +46,7 @@ const sanitizeComplaintImageUrl = (url) => {
 const formatComplaint = (c) => {
   const obj = c.toObject ? c.toObject() : { ...c };
   if (obj.imageUrl) obj.imageUrl = sanitizeComplaintImageUrl(obj.imageUrl);
+  if (obj.progressImageUrl) obj.progressImageUrl = sanitizeComplaintImageUrl(obj.progressImageUrl);
   if (obj.resolutionImageUrl) obj.resolutionImageUrl = sanitizeComplaintImageUrl(obj.resolutionImageUrl);
   return obj;
 };
@@ -110,7 +111,7 @@ const getDepartmentComplaints = async (req, res) => {
 
 const updateComplaintStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, progressImageUrl } = req.body;
     const complaint = await Complaint.findById(req.params.id).populate('userId', 'email');
     if (!complaint) return res.status(404).json({ message: 'Complaint not found' });
 
@@ -118,10 +119,19 @@ const updateComplaintStatus = async (req, res) => {
       return res.status(403).json({ message: 'Unauthorized for this department' });
     }
 
+    if (!['Pending', 'Assigned', 'In Progress'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid status. Resolved complaints require proof verification.' });
+    }
+
+    if (progressImageUrl && status !== 'In Progress') {
+      return res.status(400).json({ message: 'Progress photos can only be added to in-progress complaints.' });
+    }
+
     complaint.status = status;
+    if (progressImageUrl) complaint.progressImageUrl = progressImageUrl;
     await complaint.save();
 
-    res.json({ success: true, data: complaint });
+    res.json({ success: true, data: formatComplaint(complaint) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -156,7 +166,7 @@ const resolveComplaintWithAI = async (req, res) => {
     complaint.verificationScore = aiResult.confidence;
     complaint.verificationVerdict = aiResult.verdict;
 
-    if (aiResult.status === 'Rejected') {
+    if (aiResult.status !== 'Verified' || !aiResult.isFixed) {
       complaint.fraudAuditFlag = true;
       complaint.status = 'In Progress'; // Keep ticket open
       await complaint.save();
@@ -164,7 +174,7 @@ const resolveComplaintWithAI = async (req, res) => {
       return res.status(400).json({
         success: false,
         verified: false,
-        message: `AI Inspection Alert: Closure rejected. ${aiResult.verdict}`,
+        message: `AI Inspection Alert: Closure not approved. ${aiResult.verdict}`,
         data: complaint
       });
     }
